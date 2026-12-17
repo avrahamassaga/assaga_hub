@@ -95,6 +95,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
+import android.os.Build
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -132,6 +133,9 @@ fun HomeScreen(
     var pushOn by remember { mutableStateOf(if (live) HubServer.pushEnabled(ctx) else true) }
     var updates by remember { mutableStateOf<List<AppUpdate>>(emptyList()) }
     val updateProgress by Updater.progress.collectAsState()
+    var track by remember { mutableStateOf(if (live) Tracker.status(ctx) else null) }
+    var trackBusy by remember { mutableStateOf(false) }
+    var trackMsg by remember { mutableStateOf<String?>(null) }
 
     fun persist(next: List<HubApp>) {
         apps = next
@@ -147,6 +151,7 @@ fun HomeScreen(
 
     suspend fun refresh() {
         if (live) scope.launch { refreshHub() }
+        if (live) track = Tracker.status(ctx)
         health = StatusChecker.checkAll(apps)
         apps.firstOrNull { it.isDrive }?.let { d -> driveInfo = DriveStats.fetch(d.url) }
     }
@@ -157,6 +162,43 @@ fun HomeScreen(
             while (true) {
                 refresh()
                 delay(20_000)
+            }
+        }
+    }
+
+    // ---- location for KASPER TRACKS: one button walks through every step that is missing
+    lateinit var trackStep: () -> Unit
+    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r.values.any { it }) trackStep() else { trackBusy = false; trackMsg = "בלי הרשאת מיקום אי אפשר לשלוח מיקום" }
+    }
+    val askBackground = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) trackStep() else { trackBusy = false; trackMsg = "צריך לבחור \"לאפשר כל הזמן\" כדי שהמיקום יישלח גם כשה-HUB סגור" }
+    }
+    val askBattery = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        // Continue even if refused: it only makes the service easier for Android to stop.
+        trackStep()
+    }
+    trackStep = {
+        trackBusy = true
+        trackMsg = null
+        when {
+            !Tracker.hasPermission(ctx) -> askLocation.launch(arrayOf(
+                android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+            !Tracker.hasBackground(ctx) && Build.VERSION.SDK_INT >= 29 ->
+                askBackground.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            !Tracker.batteryFree(ctx) && track?.battery != false -> {
+                track = track?.copy(battery = false) // ask once per run
+                runCatching { askBattery.launch(Tracker.batteryIntent(ctx)) }.onFailure { trackStep() }
+            }
+            !Tracker.configured(ctx) || track?.error == "revoked" -> scope.launch {
+                val err = withContext(Dispatchers.IO) { Tracker.connect(ctx) }
+                if (err != null) { trackMsg = err; trackBusy = false }
+                else { Tracker.setEnabled(ctx, true); track = Tracker.status(ctx); trackBusy = false; trackMsg = "מחובר. הנקודה הראשונה תישלח תוך דקה" }
+            }
+            else -> {
+                Tracker.setEnabled(ctx, true)
+                track = Tracker.status(ctx)
+                trackBusy = false
             }
         }
     }
@@ -243,6 +285,19 @@ fun HomeScreen(
                         onClick = { Shortcuts.open(ctx, app) },
                         onLong = { actionsFor = app },
                     )
+                }
+                track?.let { t ->
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        SectionLabel("מיקום", if (t.enabled) "פעיל" else "כבוי")
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "tracker") {
+                        TrackerCard(
+                            s = t, busy = trackBusy, message = trackMsg,
+                            onSetup = { trackStep() },
+                            onStop = { Tracker.setEnabled(ctx, false); track = Tracker.status(ctx) },
+                            onSettings = { runCatching { ctx.startActivity(Tracker.appSettingsIntent(ctx)) } },
+                        )
+                    }
                 }
                 if (updates.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -338,7 +393,7 @@ private fun shortSize(b: Long): String = when {
 }
 
 /** Version without generating BuildConfig. */
-object BuildConfigLite { const val VERSION = "1.6.1" }
+object BuildConfigLite { const val VERSION = "1.7" }
 
 private fun toast(ctx: Context, s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
 
@@ -700,6 +755,65 @@ private fun SheetRow(icon: Int, title: String, sub: String?, accent: Boolean = f
         Column {
             Text(title, style = Type.body.copy(fontSize = 15.5.sp, fontWeight = FontWeight.Bold), color = c.ink)
             if (sub != null) Text(sub, style = Type.body.copy(fontSize = 12.5.sp), color = c.muted)
+        }
+    }
+}
+
+/** Location for KASPER TRACKS: state of the pipeline, and what is still missing. */
+@Composable
+private fun TrackerCard(
+    s: Tracker.Status, busy: Boolean, message: String?,
+    onSetup: () -> Unit, onStop: () -> Unit, onSettings: () -> Unit,
+) {
+    val c = LocalHub.current
+    val shape = RoundedCornerShape(22.dp)
+    val now = System.currentTimeMillis() / 1000.0
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.line, shape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(if (s.configured) "KASPER TRACKS · ${s.device ?: ""}" else "KASPER TRACKS",
+            style = Type.title.copy(fontSize = 15.sp), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!s.configured) {
+            Text("ה-HUB ישלח את המיקום של הטלפון ל-KASPER TRACKS במקום OwnTracks: בלי לאבד נקודות כשאין רשת, והשרת יתריע אם המיקום מפסיק להגיע.",
+                style = Type.body, color = c.muted)
+        } else {
+            val lines = buildList {
+                add(if (s.lastFix > 0) "מיקום אחרון ${HubServer.ago(s.lastFix / 1000.0, now)}" else "עוד אין מיקום")
+                if (s.lastSent > 0) add("נשלח ${HubServer.ago(s.lastSent / 1000.0, now)}")
+                if (s.queued > 0) add("${s.queued} ממתינות לשליחה")
+                if (s.enabled) add(if (s.moving) "בתנועה" else "במקום")
+            }
+            Text(lines.joinToString(" · "), style = Type.body, color = c.muted)
+            val err = when (s.error) {
+                null -> null
+                "revoked" -> "TRACKS דחה את פרטי החיבור – לחצו \"חיבור מחדש\""
+                "offline" -> "אין חיבור לשרת כרגע – הנקודות נשמרות בטלפון"
+                else -> "שגיאה: ${s.error}"
+            }
+            if (err != null && s.enabled) Text(err, style = Type.body, color = c.down)
+            if (s.enabled && !s.permission) Text("אין הרשאת מיקום", style = Type.body, color = c.down)
+            else if (s.enabled && !s.background) Text("המיקום לא מאושר \"כל הזמן\" – ייתכנו חורים כשה-HUB סגור", style = Type.body, color = c.down)
+            if (s.enabled && !s.battery) Text("חיסכון הסוללה פעיל ל-HUB – אנדרואיד עלול לעצור אותו", style = Type.body, color = c.down)
+        }
+        message?.let { Text(it, style = Type.body, color = c.ink) }
+        val needs = !s.enabled || !s.permission || !s.background || !s.battery || s.error == "revoked"
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (busy) {
+                Text("רגע…", style = Type.body, color = c.muted, modifier = Modifier.padding(vertical = 12.dp))
+            } else if (needs) {
+                SmallButton(
+                    when {
+                        !s.configured -> "חיבור והפעלה"
+                        s.error == "revoked" -> "חיבור מחדש"
+                        !s.enabled -> "הפעלה"
+                        else -> "השלמת ההגדרה"
+                    },
+                    Modifier.weight(1f),
+                ) { onSetup() }
+            }
+            if (s.enabled && !busy) SmallButton("כיבוי", Modifier.width(90.dp), onClick = onStop)
+            if (s.configured && !busy && (!s.permission || !s.background)) SmallButton("הגדרות", Modifier.width(90.dp), onClick = onSettings)
         }
     }
 }

@@ -173,6 +173,56 @@ def poll_apps():
         time.sleep(POLL)
 
 
+# ---------------------------------------------------------------- location watchdog
+# The hub app sends location to KASPER TRACKS and adds a "tracking" block to its report every
+# 10 minutes. The phone being alive while no fix comes, or points piling up unsent, means
+# something on the phone is broken: tell the user right away instead of finding a hole later.
+TRACK_NO_FIX = 25 * 60
+TRACK_STUCK = 40 * 60
+TRACK_SILENT = 45 * 60
+track_alerts = {}
+
+
+def tracking_problem(dev, now):
+    rep = dev.get("report") or {}
+    t = rep.get("tracking")
+    if not isinstance(t, dict) or not t.get("enabled"):
+        return None
+    if now - (dev.get("last_seen") or 0) > TRACK_SILENT:
+        return "silent", "הטלפון לא דיווח לשרת כבר %d דקות (כבוי, בלי רשת, או שה-HUB נעצר)" % ((now - dev["last_seen"]) // 60)
+    if not t.get("permission"):
+        return "permission", "ל-HUB אין הרשאת מיקום"
+    seen = rep.get("ts") or dev.get("last_seen") or now
+    if t.get("last_fix") and seen - t["last_fix"] > TRACK_NO_FIX:
+        return "no_fix", "הטלפון מחובר, אבל לא התקבל מיקום כבר %d דקות" % ((seen - t["last_fix"]) // 60)
+    if t.get("queued", 0) > 0 and t.get("last_sent") and seen - t["last_sent"] > TRACK_STUCK:
+        return "stuck", "%d נקודות מיקום תקועות בטלפון (%s)" % (t["queued"], t.get("error") or "לא נשלחות")
+    return None
+
+
+def watch_tracking():
+    app = apps.get("tracks") or {"id": "tracks"}
+    while True:
+        time.sleep(120)
+        try:
+            now = time.time()
+            for dev in devices():
+                code, problem = tracking_problem(dev, now) or (None, None)
+                key = dev["id"]
+                tag = "tracking-" + key[:40]
+                name = dev.get("name") or "הטלפון"
+                if problem and track_alerts.get(key) != code:
+                    track_alerts[key] = code
+                    publish(app, {"kind": "tracking", "level": "warn", "tag": tag,
+                                  "title": "המיקום לא מגיע מ-" + name, "body": problem})
+                elif not problem and key in track_alerts:
+                    del track_alerts[key]
+                    publish(app, {"kind": "tracking", "level": "info", "tag": tag,
+                                  "title": "המיקום חזר להגיע מ-" + name, "body": "הכל תקין"})
+        except Exception as e:
+            log("watch_tracking:", e)
+
+
 def refresh_app(app_id):
     a = apps.get(app_id)
     if not a or not a.get("base_url"):
@@ -373,6 +423,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     init()
     threading.Thread(target=poll_apps, daemon=True).start()
+    threading.Thread(target=watch_tracking, daemon=True).start()
     log(f"ASSAGA HUB server on {BIND}:{PORT}, {len(apps)} apps")
     srv = ThreadingHTTPServer((BIND, PORT), Handler)
     srv.daemon_threads = True

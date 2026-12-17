@@ -12,6 +12,7 @@ class BootReceiver : BroadcastReceiver() {
                 PushService.start(ctx)
                 SmsSync.schedule(ctx)
                 Updater.schedule(ctx)
+                Tracker.schedule(ctx)
                 if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Updater.onSelfReplaced(ctx)
             }
         }

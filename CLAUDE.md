@@ -19,6 +19,7 @@ APK נייטיבי (Kotlin + Jetpack Compose) שפותח את כל אפליקצ�
 | `PushService.kt` | foreground service (`specialUse`): חיבור SSE ל-`/api/v1/stream` ← התראת אנדרואיד (ערוץ לכל אפליקציה `app_<id>`), דיווח סוללה/WiFi/IP כל 10 דק' ובשינוי רשת |
 | `BootReceiver.kt` | מפעיל את PushService אחרי הפעלה מחדש/עדכון, ומחדש את משימות ה-SMS |
 | `Updater.kt` | עדכונים מרחוק (מ-1.6): רשימה מ-`:20443/api/v1/updates`, הורדה + בדיקת sha256, התקנה ב-PackageInstaller עם `USER_ACTION_NOT_REQUIRED`. כרטיס "עדכונים" במסך הבית, ובדיקה ברקע כל 4 שעות (`UpdateJob`) שמתקינה רק אפליקציות שכבר מותקנות. ה-HUB מעדכן את עצמו אחרון |
+| `Tracker.kt` | מיקום ל-KASPER TRACKS במקום OwnTracks (מ-1.7). פרוטוקול OwnTracks HTTP (`POST :12443/pub/<device>`, Basic, מערך `_type: location`), כך ש-TRACKS לא השתנה. "חיבור והפעלה" בכרטיס "מיקום": הרשאות (כולל "כל הזמן") → חיסכון סוללה → מאתר את הטלפון ב-`/api/devices` לפי כתובת ה-Tailscale ויוצר פרטי חיבור (`/credentials`; TRACKS סומך על זהות ה-Tailscale, והסיסמה הישנה של OwnTracks מפסיקה לעבוד). רץ בתוך `PushService` (type `specialUse|location`; השירות רץ גם כשההתראות כבויות). תור SQLite (`tracker.db`) שנמחק רק אחרי 200. תנועה: HIGH_ACCURACY כל 10 שנ'; במקום (4 דק' בלי תזוזה של 50 מ'): BALANCED כל דקה, נקודה לפחות כל 5 דק'. `TrackerJob` (7501) כל 15 דק' מרים את השירות ושולח את התור. בלוק `tracking` בדיווח לשרת ה-HUB ← `watch_tracking` בשרת מתריע (אפליקציה `tracks`) כשאין מיקום 25 דק', נקודות תקועות 40 דק', או אין דיווח 45 דק' |
 | `SmsSync.kt` | גיבוי SMS ל-NOC (מ-1.5): סמן `_id` אחרון, העלאה במנות של 300 ל-`$HOST/sms/ingest` עם `X-Sms-Key`. JobScheduler: content trigger על `content://sms` (כל הודעה נכנסת/יוצאת, תוך שניות), periodic כל 30 דק', ו-job מיידי אחרי חיבור. טיוטות ו-failed מדולגות; outbox/queued עוצרות את הסמן עד שנשלחו |
 
 **פרוטוקול האפליקציות ↔ HUB:** `HUB-API.md` (publish, manifest/status/action, devices). שרת ה-HUB: `server/hub_server.py`.
@@ -65,6 +66,7 @@ MMS וגם צ'אט (RCS) של Google Messages נשמרים בטבלת `content:/
 **בדיקה ב-Waydroid** (`app/src/debug/`, לא נכנס ל-release): `DebugSms` מאפשר חיבור מ-adb עם `url` לשרת בדיקה (http מותר רק ב-debug), והוספת הודעות. כדי לכתוב SMS: `adb shell cmd role add-role-holder --user 0 android.app.role.SMS net.assaga.hub`. הוראות בראש הקובץ.
 
 ## היסטוריה
+- 1.7 (2026-12-17): מיקום ל-KASPER TRACKS במקום OwnTracks (`Tracker.kt`) + שומר בשרת ה-HUB. הרשאות ניתנו ב-adb (`pm grant` + `dumpsys deviceidle whitelist +net.assaga.hub`).
 - 1.6.1 (2026-12-17): גיבוי MMS/RCS (הודעה מאנדרואיד אחר הגיעה כ-RCS ולא נכנסה). עלו 246 הודעות.
 - 1.6 (2026-12-17): עדכונים מרחוק מהשרת (`Updater.kt`, `publish-apk.sh`, `GET /api/v1/updates` בשרת ה-HUB).
 - 1.5 (2026-12-17): גיבוי SMS ל-NOC (`SmsSync.kt`). נבדק ב-Waydroid מול שרת בדיקה: העלאה ראשונה, דילוג על טיוטה, הודעה חדשה עלתה אוטומטית תוך 3 שניות.

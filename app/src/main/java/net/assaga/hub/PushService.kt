@@ -41,9 +41,18 @@ class PushService : Service() {
         private const val ACTION_STOP = "net.assaga.hub.PUSH_STOP"
         private const val CATCH_UP_SECONDS = 600
 
+        private const val ACTION_REFRESH = "net.assaga.hub.PUSH_REFRESH"
+
+        /** Runs for push notifications, for location (KASPER TRACKS), or both. */
         fun start(ctx: Context) {
-            if (!HubServer.pushEnabled(ctx)) return
+            if (!HubServer.pushEnabled(ctx) && !Tracker.enabled(ctx)) return
             runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, PushService::class.java)) }
+        }
+
+        /** Settings changed (push or location on/off): re-evaluate a running service. */
+        fun refresh(ctx: Context) {
+            if (!HubServer.pushEnabled(ctx) && !Tracker.enabled(ctx)) return
+            runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, PushService::class.java).setAction(ACTION_REFRESH)) }
         }
 
         fun stop(ctx: Context) {
@@ -70,6 +79,9 @@ class PushService : Service() {
     }
 
     @Volatile private var running = false
+    /** The SSE loop (push notifications) – off when only location is wanted. */
+    @Volatile private var pushOn = false
+    private var started = false
     @Volatile private var conn: HttpURLConnection? = null
     private var worker: Thread? = null
     private val reports = Executors.newSingleThreadScheduledExecutor()
@@ -88,27 +100,48 @@ class PushService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
+        val wantPush = HubServer.pushEnabled(this) && intent?.action != ACTION_STOP
+        val wantLocation = Tracker.enabled(this) && Tracker.hasPermission(this)
+        if (!wantPush && !Tracker.enabled(this)) {
             shutdown()
             return START_NOT_STICKY
         }
-        val n = ongoing("מתחבר ל-HOME-BIG…")
+        val n = ongoing(if (wantPush) "מתחבר ל-HOME-BIG…" else "שולח מיקום ל-KASPER TRACKS")
+        var location = false
         if (Build.VERSION.SDK_INT >= 34) {
-            ServiceCompat.startForeground(this, ONGOING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            val special = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            location = wantLocation && runCatching {
+                ServiceCompat.startForeground(this, ONGOING_ID, n, special or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            }.isSuccess
+            if (!location) ServiceCompat.startForeground(this, ONGOING_ID, n, special)
+        } else if (Build.VERSION.SDK_INT >= 29 && wantLocation) {
+            location = runCatching { startForeground(ONGOING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) }.isSuccess
+            if (!location) startForeground(ONGOING_ID, n)
         } else {
             startForeground(ONGOING_ID, n)
+            location = wantLocation
         }
-        if (worker?.isAlive != true) {
-            running = true
-            worker = thread(name = "hub-push") { loop() }
+        running = true
+        if (!started) {
+            started = true
             reports.scheduleWithFixedDelay({ sendReport() }, 10, 10, TimeUnit.MINUTES)
             watchNetwork()
         }
+        if (wantPush && worker?.isAlive != true) {
+            pushOn = true
+            worker = thread(name = "hub-push") { loop() }
+        } else if (!wantPush && pushOn) {
+            pushOn = false
+            runCatching { conn?.disconnect() }
+        }
+        if (location) Tracker.start(this) else Tracker.stop()
         return START_STICKY
     }
 
     override fun onDestroy() {
         running = false
+        pushOn = false
+        Tracker.stop()
         runCatching { conn?.disconnect() }
         netCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
         reports.shutdownNow()
@@ -117,6 +150,8 @@ class PushService : Service() {
 
     private fun shutdown() {
         running = false
+        pushOn = false
+        Tracker.stop()
         runCatching { conn?.disconnect() }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -126,7 +161,7 @@ class PushService : Service() {
 
     private fun loop() {
         var backoff = 2_000L
-        while (running) {
+        while (running && pushOn) {
             try {
                 if (HubServer.lastId(this) < 0) {
                     // First run: start from now, so a fresh install is not flooded with old events.
@@ -136,10 +171,10 @@ class PushService : Service() {
                 stream()
                 backoff = 2_000L
             } catch (e: Exception) {
-                if (!running) break
+                if (!running || !pushOn) break
             }
             setConnected(false)
-            if (!running) break
+            if (!running || !pushOn) break
             Thread.sleep(backoff)
             backoff = (backoff * 2).coerceAtMost(60_000L)
         }
@@ -163,7 +198,7 @@ class PushService : Service() {
                 var id: Long? = null
                 var event = "message"
                 val data = StringBuilder()
-                while (running) {
+                while (running && pushOn) {
                     val line = r.readLine() ?: break
                     when {
                         line.isEmpty() -> {
@@ -241,7 +276,12 @@ class PushService : Service() {
     private fun setConnected(on: Boolean) {
         if (on == connected) return
         connected = on
-        runCatching { nm.notify(ONGOING_ID, ongoing(if (on) "מחובר ל-HOME-BIG · ממתין להתראות" else "אין חיבור לשרת · מנסה שוב…")) }
+        val text = when {
+            !pushOn -> "שולח מיקום ל-KASPER TRACKS"
+            on -> "מחובר ל-HOME-BIG · ממתין להתראות"
+            else -> "אין חיבור לשרת · מנסה שוב…"
+        }
+        runCatching { nm.notify(ONGOING_ID, ongoing(text)) }
     }
 
     // ------------------------------------------------------------------ phone reports
@@ -249,7 +289,10 @@ class PushService : Service() {
     private fun watchNetwork() {
         val cm = getSystemService(ConnectivityManager::class.java)
         val cb = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = later()
+            override fun onAvailable(network: Network) {
+                Tracker.kick(this@PushService)
+                later()
+            }
             override fun onLost(network: Network) {
                 // The stream may have been riding on the lost network: reconnect now instead of
                 // waiting for the read timeout.
@@ -307,6 +350,7 @@ class PushService : Service() {
             .put("local_ip", wifiIp ?: JSONObject.NULL)
             .put("app_version", BuildConfigLite.VERSION)
             .put("android", Build.VERSION.RELEASE)
+        Tracker.report(this)?.let { report.put("tracking", it) }
         HubServer.report(this, report)
     }
 }
