@@ -322,7 +322,7 @@ private fun shortSize(b: Long): String = when {
 }
 
 /** Version without generating BuildConfig. */
-object BuildConfigLite { const val VERSION = "1.4.2" }
+object BuildConfigLite { const val VERSION = "1.5" }
 
 private fun toast(ctx: Context, s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
 

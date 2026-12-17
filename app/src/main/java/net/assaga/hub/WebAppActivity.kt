@@ -156,6 +156,21 @@ class WebAppActivity : ComponentActivity() {
 
     private fun has(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
 
+    /** URL of the page now in the WebView (read by [HubBridge] from its binder thread). */
+    @Volatile var pageUrl: String? = null
+
+    private val smsPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        SmsSync.schedule(this)
+        SmsSync.kick(this)
+        web.evaluateJavascript("window.dispatchEvent(new Event('assagahub:sms'))", null)
+    }
+
+    /** After NOC linked this phone: ask for SMS (and contacts, for names) and start uploading. */
+    fun requestSmsPermissions() {
+        val need = listOf(Manifest.permission.READ_SMS, Manifest.permission.READ_CONTACTS).filterNot(::has)
+        if (need.isEmpty()) SmsSync.kick(this) else smsPermissions.launch(need.toTypedArray())
+    }
+
     // ------------------------------------------------------------------ lifecycle
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -528,6 +543,7 @@ class WebAppActivity : ComponentActivity() {
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                pageUrl = url
                 progress.isVisible = true
             }
 

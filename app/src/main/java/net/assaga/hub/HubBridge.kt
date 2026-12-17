@@ -79,4 +79,28 @@ class HubBridge(private val act: WebAppActivity, private val app: HubApp) {
     }
 
     @JavascriptInterface fun platform(): String = "android ${Build.VERSION.RELEASE}"
+
+    // ---- SMS backup (NOC only). Every other app on the server shares this bridge, so these
+    // answer only on NOC's own origin; the upload address is fixed in [SmsSync], never from JS.
+
+    private fun onNoc(): Boolean {
+        val page = act.pageUrl ?: return false
+        val u = android.net.Uri.parse(page)
+        val home = android.net.Uri.parse(AppStore.HOST)
+        return u.scheme == "https" && u.host == home.host && (u.port == -1 || u.port == 443)
+    }
+
+    @JavascriptInterface fun smsLink(key: String, phone: String, deviceId: String) {
+        if (!onNoc() || !key.startsWith("sms_")) return
+        SmsSync.link(act, key, phone, deviceId)
+        act.runOnUiThread { act.requestSmsPermissions() }
+    }
+
+    @JavascriptInterface fun smsUnlink() {
+        if (onNoc()) SmsSync.unlink(act)
+    }
+
+    @JavascriptInterface fun smsStatus(): String = if (onNoc()) SmsSync.status(act).toString() else "{}"
+
+    @JavascriptInterface fun smsDeviceName(): String = HubServer.deviceName()
 }

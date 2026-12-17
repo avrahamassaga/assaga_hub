@@ -17,7 +17,8 @@ APK נייטיבי (Kotlin + Jetpack Compose) שפותח את כל אפליקצ�
 | `HubBridge.kt` | `window.AssagaHub` בדפים: notify, vibrate, toast, openApp, saveDataUrl |
 | `HubServer.kt` | לקוח של שרת ה-HUB (`:20443`): אירועים, סטטוס אפליקציות, פעולות, דיווח טלפון. מזהה מכשיר ב-prefs `hub_push` |
 | `PushService.kt` | foreground service (`specialUse`): חיבור SSE ל-`/api/v1/stream` ← התראת אנדרואיד (ערוץ לכל אפליקציה `app_<id>`), דיווח סוללה/WiFi/IP כל 10 דק' ובשינוי רשת |
-| `BootReceiver.kt` | מפעיל את PushService אחרי הפעלה מחדש/עדכון |
+| `BootReceiver.kt` | מפעיל את PushService אחרי הפעלה מחדש/עדכון, ומחדש את משימות ה-SMS |
+| `SmsSync.kt` | גיבוי SMS ל-NOC (מ-1.5): סמן `_id` אחרון, העלאה במנות של 300 ל-`$HOST/sms/ingest` עם `X-Sms-Key`. JobScheduler: content trigger על `content://sms` (כל הודעה נכנסת/יוצאת, תוך שניות), periodic כל 30 דק', ו-job מיידי אחרי חיבור. טיוטות ו-failed מדולגות; outbox/queued עוצרות את הסמן עד שנשלחו |
 
 **פרוטוקול האפליקציות ↔ HUB:** `HUB-API.md` (publish, manifest/status/action, devices). שרת ה-HUB: `server/hub_server.py`.
 במסך הבית: פעמון ← תיבת התראות + מתג "התראות ברקע"; אריח מציג `status.summary` של האפליקציה במקום התיאור.
@@ -47,7 +48,15 @@ export JAVA_HOME=~/.local/jdk-21
 restart: `docker run --rm --privileged --pid=host -v /:/host --entrypoint chroot noc-app:latest /host nsenter -t 1 -m -u -i -n -p systemctl restart assaga-drive`
 (systemctl בתוך chroot רגיל נכשל — אין bus). גיבוי לפני: `/home/home-big/work/drive-deploy-<stamp>`.
 
+## גיבוי SMS (מ-1.5)
+הנתונים שייכים ל-**NOC** (`~/Projects/noc_app`): כל הודעה נשמרת לפי **מספר הטלפון** של חשבון ה-NOC, ולכל משתמש ב-NOC חייב להיות מספר משלו.
+החיבור: דף `/sms` ב-NOC, נפתח מתוך ה-HUB ← "גבה את ה-SMS של הטלפון הזה" ← NOC מנפיק מפתח (`/sms/link`) ← `AssagaHub.smsLink(key, phone, deviceId)` ← בקשת הרשאות READ_SMS + READ_CONTACTS ← העלאה.
+`HubBridge.sms*` עונים **רק** בדף של NOC עצמו (https, host של HOME-BIG, פורט 443), כי כל האפליקציות חולקות את ה-bridge. כתובת ההעלאה קבועה בקוד, לא מגיעה מ-JS.
+מגבלות: RCS (צ'אט ב-Google Messages) ו-MMS לא נכנסים. הודעה שנמחקה בטלפון נשארת בשרת.
+**בדיקה ב-Waydroid** (`app/src/debug/`, לא נכנס ל-release): `DebugSms` מאפשר חיבור מ-adb עם `url` לשרת בדיקה (http מותר רק ב-debug), והוספת הודעות. כדי לכתוב SMS: `adb shell cmd role add-role-holder --user 0 android.app.role.SMS net.assaga.hub`. הוראות בראש הקובץ.
+
 ## היסטוריה
+- 1.5 (2026-12-17): גיבוי SMS ל-NOC (`SmsSync.kt`). נבדק ב-Waydroid מול שרת בדיקה: העלאה ראשונה, דילוג על טיוטה, הודעה חדשה עלתה אוטומטית תוך 3 שניות.
 - 1.3 (2026-12-13): סמלים במקום אותיות + בוחר סמל בעריכה; כותרת מסך הבית קבועה בגלילה; סוף לשכפול אפליקציות ב-recents (לפני כן document task לכל פתיחה, וחזרה עשתה moveTaskToBack); מצלמת המדפסת (`:19443/?action=stream`) נוספה כברירת מחדל. mjpg-streamer מקבל מעט צופים, ולכן חלונות שנשארו ברקע חסמו אותה.
 
 - 1.4 (2026-12-13): אפליקציית המדפסת עברה ל-PRINTER VIEW (`:21443`). מיגרציה חד-פעמית (`migr_printer_view`) מעבירה כל אפליקציה על `:19443` לכתובת החדשה.

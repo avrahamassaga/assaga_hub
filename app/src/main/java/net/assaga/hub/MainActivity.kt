@@ -18,6 +18,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         Shortcuts.sync(this, AppStore.load(this))
         PushService.start(this)
+        SmsSync.schedule(this)
         setContent { HubTheme { HomeScreen() } }
     }
 }
