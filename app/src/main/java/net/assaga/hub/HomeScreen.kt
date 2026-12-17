@@ -64,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -129,6 +130,8 @@ fun HomeScreen(
     var inboxOpen by remember { mutableStateOf(startInInbox) }
     var seenId by remember { mutableStateOf(if (live) HubServer.seenId(ctx) else (previewEvents?.lastOrNull()?.id ?: 0)) }
     var pushOn by remember { mutableStateOf(if (live) HubServer.pushEnabled(ctx) else true) }
+    var updates by remember { mutableStateOf<List<AppUpdate>>(emptyList()) }
+    val updateProgress by Updater.progress.collectAsState()
 
     fun persist(next: List<HubApp>) {
         apps = next
@@ -139,6 +142,7 @@ fun HomeScreen(
     suspend fun refreshHub() {
         runCatching { statuses = HubServer.apps() }
         runCatching { events = HubServer.events(limit = 60).first; eventsLoaded = true }
+        runCatching { updates = Updater.fetch(ctx) }
     }
 
     suspend fun refresh() {
@@ -240,6 +244,18 @@ fun HomeScreen(
                         onLong = { actionsFor = app },
                     )
                 }
+                if (updates.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        SectionLabel("עדכונים", updates.count { it.available && it.installed }.let { if (it == 0) "הכל מעודכן" else "$it זמינים" })
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "updates") {
+                        UpdatesCard(
+                            updates = updates, progress = updateProgress, canInstall = Updater.canInstall(ctx),
+                            onAllow = { runCatching { ctx.startActivity(Updater.installSettingsIntent(ctx)) } },
+                            onInstall = { list -> scope.launch(Dispatchers.IO) { Updater.installAll(ctx, list, onlyInstalled = false) } },
+                        )
+                    }
+                }
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
                         "לחיצה ארוכה על אפליקציה: אייקון למסך הבית, עריכה וסידור",
@@ -322,7 +338,7 @@ private fun shortSize(b: Long): String = when {
 }
 
 /** Version without generating BuildConfig. */
-object BuildConfigLite { const val VERSION = "1.5" }
+object BuildConfigLite { const val VERSION = "1.6" }
 
 private fun toast(ctx: Context, s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
 
@@ -684,6 +700,47 @@ private fun SheetRow(icon: Int, title: String, sub: String?, accent: Boolean = f
         Column {
             Text(title, style = Type.body.copy(fontSize = 15.5.sp, fontWeight = FontWeight.Bold), color = c.ink)
             if (sub != null) Text(sub, style = Type.body.copy(fontSize = 12.5.sp), color = c.muted)
+        }
+    }
+}
+
+/** Apps the hub server offers: installed vs. available version, one-tap update. */
+@Composable
+private fun UpdatesCard(
+    updates: List<AppUpdate>, progress: Map<String, String>, canInstall: Boolean,
+    onAllow: () -> Unit, onInstall: (List<AppUpdate>) -> Unit,
+) {
+    val c = LocalHub.current
+    val shape = RoundedCornerShape(22.dp)
+    val pending = updates.filter { it.available && it.installed }
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.line, shape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        updates.forEach { u ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(u.name, style = Type.title.copy(fontSize = 15.sp), color = c.ink, maxLines = 1)
+                    val line = progress[u.pkg] ?: when {
+                        !u.installed -> "לא מותקן · ${ltr(u.versionName)}"
+                        u.available -> "${ltr(u.installedName.orEmpty())} ← ${ltr(u.versionName)}"
+                        else -> "מעודכן · ${ltr(u.installedName.orEmpty())}"
+                    }
+                    Text(line, style = Type.body, color = if (progress[u.pkg]?.startsWith("נכשל") == true) c.down else c.muted,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (u.available && canInstall && progress[u.pkg] == null) {
+                    Spacer(Modifier.width(10.dp))
+                    SmallButton(if (u.installed) "עדכן" else "התקן", Modifier.width(76.dp)) { onInstall(listOf(u)) }
+                }
+            }
+        }
+        if (!canInstall && updates.any { it.available }) {
+            Text("כדי להתקין עדכונים, אפשרו ל-ASSAGA HUB להתקין אפליקציות (פעם אחת).",
+                style = Type.body, color = c.muted)
+            SmallButton("פתיחת ההגדרה", Modifier.fillMaxWidth(), onClick = onAllow)
+        } else if (pending.size > 1) {
+            SmallButton("עדכן הכל (${pending.size})", Modifier.fillMaxWidth()) { onInstall(pending) }
         }
     }
 }

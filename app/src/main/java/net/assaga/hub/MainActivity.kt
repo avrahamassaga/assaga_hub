@@ -19,6 +19,7 @@ class MainActivity : ComponentActivity() {
         Shortcuts.sync(this, AppStore.load(this))
         PushService.start(this)
         SmsSync.schedule(this)
+        Updater.schedule(this)
         setContent { HubTheme { HomeScreen() } }
     }
 }

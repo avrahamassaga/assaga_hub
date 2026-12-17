@@ -184,9 +184,53 @@ def refresh_app(app_id):
         pass
 
 
+# ---------------------------------------------------------------- APK updates
+# DATA/apks/<package>.apk + <package>.json, written by ../publish-apk.sh. The phone
+# compares versionCode with what is installed and installs newer ones itself.
+APK_DIR = os.path.join(DATA, "apks")
+APK_NAME = __import__("re").compile(r"^[A-Za-z0-9._-]+\.apk$")
+
+
+def apk_list():
+    out = []
+    if not os.path.isdir(APK_DIR):
+        return out
+    for f in sorted(os.listdir(APK_DIR)):
+        if not f.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(APK_DIR, f), encoding="utf-8") as fh:
+                m = json.load(fh)
+            apk = m.get("file", "")
+            if not APK_NAME.match(apk) or not os.path.isfile(os.path.join(APK_DIR, apk)):
+                continue
+            m["url"] = "/api/v1/updates/" + apk
+            out.append(m)
+        except (OSError, ValueError) as e:
+            log("bad apk manifest", f, e)
+    return out
+
+
 # ---------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def send_apk(self, name):
+        path = os.path.join(APK_DIR, name)
+        if not APK_NAME.match(name) or not os.path.isfile(path):
+            return self.send_json({"error": "not found"}, 404)
+        size = os.path.getsize(path)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/vnd.android.package-archive")
+        self.send_header("Content-Length", str(size))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        with open(path, "rb") as fh:
+            while True:
+                chunk = fh.read(256 * 1024)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
 
     def log_message(self, *a):
         pass
@@ -237,6 +281,10 @@ class Handler(BaseHTTPRequestHandler):
             if not self.caller():
                 return self.send_json({"error": "token required"}, 401)
             return self.send_json({"devices": devices(), "now": time.time()})
+        if u.path == "/api/v1/updates":
+            return self.send_json({"apps": apk_list(), "now": time.time()})
+        if u.path.startswith("/api/v1/updates/"):
+            return self.send_apk(u.path[len("/api/v1/updates/"):])
         if u.path in ("/", "/health"):
             return self.send_json({"ok": True, "service": "assaga-hub", "apps": len(apps),
                                    "streams": len(subscribers), "api": "/api/v1"})

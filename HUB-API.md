@@ -63,6 +63,13 @@ ASSAGA HUB הוא הצומת שמחבר את כל האפליקציות בשרת 
 אירוע (`event json`):
 `{"id","ts","app","app_name","kind","level","title","body","url","tag","silent","data"}`
 
+## עדכוני אפליקציות (מ-1.6, בלי טוקן)
+| נתיב | תיאור |
+|---|---|
+| `GET /api/v1/updates` | `{"apps":[{"package","name","versionCode","versionName","sha256","size","file","published","url"}]}` |
+| `GET /api/v1/updates/<package>.apk` | קובץ ה-APK |
+מפרסמים עם `publish-apk.sh` (קבצים ב-`DATA/apks/<package>.apk` + `.json`).
+
 ## 4. בתוך WebView של ה-HUB (קיים מגרסה 1.0)
 `window.AssagaHub`: `notify(title, body)`, `vibrate(ms)`, `toast(text)`, `openApp(id)`, `saveDataUrl(...)`, `platform()`, `version()`.
 
