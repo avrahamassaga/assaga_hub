@@ -61,10 +61,11 @@ restart: `docker run --rm --privileged --pid=host -v /:/host --entrypoint chroot
 הנתונים שייכים ל-**NOC** (`~/Projects/noc_app`): כל הודעה נשמרת לפי **מספר הטלפון** של חשבון ה-NOC, ולכל משתמש ב-NOC חייב להיות מספר משלו.
 החיבור: דף `/sms` ב-NOC, נפתח מתוך ה-HUB ← "גבה את ה-SMS של הטלפון הזה" ← NOC מנפיק מפתח (`/sms/link`) ← `AssagaHub.smsLink(key, phone, deviceId)` ← בקשת הרשאות READ_SMS + READ_CONTACTS ← העלאה.
 `HubBridge.sms*` עונים **רק** בדף של NOC עצמו (https, host של HOME-BIG, פורט 443), כי כל האפליקציות חולקות את ה-bridge. כתובת ההעלאה קבועה בקוד, לא מגיעה מ-JS.
-מגבלות: RCS (צ'אט ב-Google Messages) ו-MMS לא נכנסים. הודעה שנמחקה בטלפון נשארת בשרת.
+MMS וגם צ'אט (RCS) של Google Messages נשמרים בטבלת `content://mms` (מ-1.6.1, סמן נפרד `mms_last_id`, תאריכים בשניות, טקסט מה-parts, קבצים מצורפים רק כ-[תמונה]/[וידאו]). ה-content trigger מאזין ל-sms, mms ו-mms-sms. הודעה שנמחקה בטלפון נשארת בשרת.
 **בדיקה ב-Waydroid** (`app/src/debug/`, לא נכנס ל-release): `DebugSms` מאפשר חיבור מ-adb עם `url` לשרת בדיקה (http מותר רק ב-debug), והוספת הודעות. כדי לכתוב SMS: `adb shell cmd role add-role-holder --user 0 android.app.role.SMS net.assaga.hub`. הוראות בראש הקובץ.
 
 ## היסטוריה
+- 1.6.1 (2026-12-17): גיבוי MMS/RCS (הודעה מאנדרואיד אחר הגיעה כ-RCS ולא נכנסה). עלו 246 הודעות.
 - 1.6 (2026-12-17): עדכונים מרחוק מהשרת (`Updater.kt`, `publish-apk.sh`, `GET /api/v1/updates` בשרת ה-HUB).
 - 1.5 (2026-12-17): גיבוי SMS ל-NOC (`SmsSync.kt`). נבדק ב-Waydroid מול שרת בדיקה: העלאה ראשונה, דילוג על טיוטה, הודעה חדשה עלתה אוטומטית תוך 3 שניות.
 - 1.3 (2026-12-13): סמלים במקום אותיות + בוחר סמל בעריכה; כותרת מסך הבית קבועה בגלילה; סוף לשכפול אפליקציות ב-recents (לפני כן document task לכל פתיחה, וחזרה עשתה moveTaskToBack); מצלמת המדפסת (`:19443/?action=stream`) נוספה כברירת מחדל. mjpg-streamer מקבל מעט צופים, ולכן חלונות שנשארו ברקע חסמו אותה.

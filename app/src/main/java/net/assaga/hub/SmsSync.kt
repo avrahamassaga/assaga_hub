@@ -39,6 +39,8 @@ object SmsSync {
     private const val PENDING_GIVE_UP_MS = 24 * 3600_000L
     val INGEST_URL = "${AppStore.HOST}/sms/ingest"
     private val SMS_URI: Uri = Uri.parse("content://sms")
+    private val MMS_URI: Uri = Uri.parse("content://mms")
+    private val MMS_SMS_URI: Uri = Uri.parse("content://mms-sms")
     private val lock = Any()
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -63,7 +65,7 @@ object SmsSync {
     fun link(ctx: Context, key: String, phone: String, deviceId: String) {
         prefs(ctx).edit()
             .putString("key", key).putString("phone", phone).putString("device_id", deviceId)
-            .putLong("last_id", 0).putLong("uploaded", 0).remove("error").remove("last_sync")
+            .putLong("last_id", 0).putLong("mms_last_id", 0).putLong("uploaded", 0).remove("error").remove("last_sync")
             .apply()
         schedule(ctx)
         kick(ctx)
@@ -113,6 +115,9 @@ object SmsSync {
     private fun contentJob(ctx: Context): JobInfo =
         JobInfo.Builder(JOB_CONTENT, component(ctx))
             .addTriggerContentUri(JobInfo.TriggerContentUri(SMS_URI, JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS))
+            // Google Messages stores MMS and chat (RCS) messages in the MMS table.
+            .addTriggerContentUri(JobInfo.TriggerContentUri(MMS_URI, JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS))
+            .addTriggerContentUri(JobInfo.TriggerContentUri(MMS_SMS_URI, JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS))
             .setTriggerContentUpdateDelay(2_000)
             .setTriggerContentMaxDelay(20_000)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
@@ -142,8 +147,22 @@ object SmsSync {
 
     private class Pending(val id: Long, val json: JSONObject)
 
-    /** Blocking. Uploads everything after the cursor. True when nothing is left to send. */
+    /** Blocking. Uploads every SMS and MMS after the cursors. True when nothing is left to send. */
     fun sync(ctx: Context): Boolean = synchronized(lock) {
+        val sms = syncSms(ctx)
+        val mms = runCatching { syncMms(ctx) }.getOrElse { false }
+        sms && mms
+    }
+
+    private fun upload(ctx: Context, key: String, batch: List<Pending>): JSONObject? {
+        val arr = JSONArray()
+        batch.forEach { arr.put(it.json) }
+        return post(ingestUrl(ctx), key, JSONObject()
+            .put("device", JSONObject().put("id", HubServer.deviceId(ctx)).put("name", HubServer.deviceName()))
+            .put("messages", arr))
+    }
+
+    private fun syncSms(ctx: Context): Boolean {
         val p = prefs(ctx)
         val key = p.getString("key", null) ?: return true
         if (!hasPermission(ctx)) {
@@ -160,12 +179,7 @@ object SmsSync {
 
         fun flush(): Boolean {
             if (batch.isEmpty()) return true
-            val arr = JSONArray()
-            batch.forEach { arr.put(it.json) }
-            val res = post(ingestUrl(ctx), key, JSONObject()
-                .put("device", JSONObject().put("id", HubServer.deviceId(ctx)).put("name", HubServer.deviceName()))
-                .put("messages", arr))
-            if (res == null) return false
+            val res = upload(ctx, key, batch) ?: return false
             val maxId = batch.last().id
             if (maxId > cursorId) cursorId = minOf(maxId, blockedAt - 1)
             p.edit()
@@ -221,6 +235,131 @@ object SmsSync {
         if (!flush()) return false
         // Nothing new to send, but the cursor may still move over skipped rows (drafts…).
         return true
+    }
+
+    /**
+     * MMS, and chat (RCS) messages that Google Messages keeps in the MMS table. Own cursor
+     * (`mms_last_id`). Dates there are in seconds. Text parts become the body; pictures and
+     * other attachments are only named.
+     */
+    private fun syncMms(ctx: Context): Boolean {
+        val p = prefs(ctx)
+        val key = p.getString("key", null) ?: return true
+        if (!hasPermission(ctx)) return false
+        val names = HashMap<String, String?>()
+        val nowSec = System.currentTimeMillis() / 1000
+        var cursorId = p.getLong("mms_last_id", 0)
+        var blockedAt = Long.MAX_VALUE
+        val batch = ArrayList<Pending>(BATCH)
+
+        fun flush(): Boolean {
+            if (batch.isEmpty()) return true
+            val res = upload(ctx, key, batch) ?: return false
+            val maxId = batch.last().id
+            if (maxId > cursorId) cursorId = minOf(maxId, blockedAt - 1)
+            p.edit()
+                .putLong("mms_last_id", cursorId)
+                .putLong("uploaded", p.getLong("uploaded", 0) + res.optInt("inserted"))
+                .putLong("last_sync", System.currentTimeMillis())
+                .remove("error")
+                .apply()
+            batch.clear()
+            return true
+        }
+
+        val c = ctx.contentResolver.query(
+            MMS_URI, arrayOf("_id", "date", "date_sent", "msg_box", "read", "m_type"),
+            "_id > ?", arrayOf(cursorId.toString()), "_id ASC",
+        ) ?: run { p.edit().putString("error", "query_failed").apply(); return false }
+        c.use {
+            while (it.moveToNext()) {
+                val id = it.getLong(0)
+                val date = it.getLong(1)
+                val box = it.getInt(3)
+                val mType = it.getInt(5)
+                // 130 = notification not downloaded yet: wait for it (a day at most).
+                if (mType == 130) {
+                    if (nowSec - date < PENDING_GIVE_UP_MS / 1000) blockedAt = minOf(blockedAt, id)
+                    continue
+                }
+                if (mType != 128 && mType != 132) continue // delivery / read reports
+                val direction = when (box) {
+                    Telephony.Mms.MESSAGE_BOX_INBOX -> "in"
+                    Telephony.Mms.MESSAGE_BOX_SENT -> "out"
+                    Telephony.Mms.MESSAGE_BOX_OUTBOX -> {
+                        if (nowSec - date < PENDING_GIVE_UP_MS / 1000) blockedAt = minOf(blockedAt, id)
+                        null
+                    }
+                    else -> null // drafts, failed
+                }
+                if (direction == null) continue
+                val address = mmsAddress(ctx, id, direction == "in")
+                val o = JSONObject()
+                    .put("address", address)
+                    .put("body", mmsBody(ctx, id))
+                    .put("date", date * 1000)
+                    .put("dateSent", it.getLong(2) * 1000)
+                    .put("type", direction)
+                    .put("read", it.getInt(4) != 0)
+                contactName(ctx, address, names)?.let { n -> o.put("name", n) }
+                batch += Pending(id, o)
+                if (batch.size >= BATCH && !flush()) return false
+            }
+        }
+        if (!flush()) return false
+        // Only reports/drafts after the cursor: move it anyway.
+        return true
+    }
+
+    /** Sender for incoming messages, recipients (comma separated) for sent ones. */
+    private fun mmsAddress(ctx: Context, id: Long, incoming: Boolean): String {
+        val from = ArrayList<String>()
+        val to = ArrayList<String>()
+        runCatching {
+            ctx.contentResolver.query(Uri.parse("content://mms/$id/addr"), arrayOf("address", "type"), null, null, null)?.use { a ->
+                while (a.moveToNext()) {
+                    val addr = a.getString(0)?.trim().orEmpty()
+                    if (addr.isEmpty() || addr == "insert-address-token") continue
+                    when (a.getInt(1)) {
+                        137 -> from += addr
+                        151, 130, 129 -> to += addr
+                    }
+                }
+            }
+        }
+        val list = if (incoming) from.ifEmpty { to } else to.ifEmpty { from }
+        return list.distinct().joinToString(", ")
+    }
+
+    private fun mmsBody(ctx: Context, id: Long): String {
+        val text = StringBuilder()
+        val attachments = ArrayList<String>()
+        runCatching {
+            ctx.contentResolver.query(Uri.parse("content://mms/part"), arrayOf("_id", "ct", "text"), "mid = ?", arrayOf(id.toString()), "_id ASC")?.use { pc ->
+                while (pc.moveToNext()) {
+                    val ct = pc.getString(1).orEmpty().lowercase()
+                    when {
+                        ct == "application/smil" -> {}
+                        ct.startsWith("text/") -> {
+                            val t = pc.getString(2) ?: runCatching {
+                                ctx.contentResolver.openInputStream(Uri.parse("content://mms/part/${pc.getLong(0)}"))
+                                    ?.use { s -> s.bufferedReader().readText() }
+                            }.getOrNull()
+                            if (!t.isNullOrBlank()) {
+                                if (text.isNotEmpty()) text.append('\n')
+                                text.append(t)
+                            }
+                        }
+                        ct.startsWith("image/") -> attachments += "[תמונה]"
+                        ct.startsWith("video/") -> attachments += "[וידאו]"
+                        ct.startsWith("audio/") -> attachments += "[הקלטה]"
+                        else -> attachments += "[קובץ]"
+                    }
+                }
+            }
+        }
+        val all = (listOf(text.toString()) + attachments).filter { it.isNotBlank() }
+        return all.joinToString("\n").ifEmpty { "[MMS]" }
     }
 
     private fun contactName(ctx: Context, address: String, cache: HashMap<String, String?>): String? {

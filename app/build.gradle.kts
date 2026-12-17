@@ -20,8 +20,8 @@ android {
         applicationId = "net.assaga.hub"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.6"
+        versionCode = 11
+        versionName = "1.6.1"
     }
 
     signingConfigs {
