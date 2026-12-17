@@ -1,0 +1,18 @@
+services:
+  hub:
+    image: python:3.13-alpine
+    container_name: assaga-hub-server
+    restart: unless-stopped
+    network_mode: host
+    command: ["python", "-u", "/app/hub_server.py"]
+    environment:
+      BIND: 127.0.0.1
+      PORT: "8820"
+      TZ: Asia/Jerusalem
+    volumes:
+      - ./hub_server.py:/app/hub_server.py:ro
+      - ./data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8820/health')"]
+      interval: 60s
+      timeout: 5s

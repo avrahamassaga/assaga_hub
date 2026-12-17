@@ -1,0 +1,14 @@
+<resources>
+  <style name="Theme.Hub" parent="android:Theme.Material.NoActionBar">
+    <item name="android:windowBackground">#FF0E0F0C</item>
+    <item name="android:colorAccent">#FFFF7A1A</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+  </style>
+  <style name="Theme.Hub.App" parent="Theme.Hub"/>
+  <style name="Theme.Hub.Transparent" parent="android:Theme.Translucent.NoTitleBar">
+    <item name="android:windowNoTitle">true</item>
+  </style>
+  <string name="app_name">ASSAGA HUB</string>
+  <string name="share_label">העלאה ל-DRIVE</string>
+</resources>

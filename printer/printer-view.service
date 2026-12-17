@@ -1,0 +1,21 @@
+[Unit]
+Description=PRINTER VIEW: live dashboard and camera relay for the Ender 3 V3 KE
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=home-big
+Group=home-big
+WorkingDirectory=/opt/homebox/apps/printer-view
+Environment=BIND=127.0.0.1 PORT=8821 CAM_Q=5 PYTHONUNBUFFERED=1 TZ=Asia/Jerusalem
+EnvironmentFile=-/etc/homebox/secrets/printer-view.env
+ExecStart=/usr/bin/python3 /opt/homebox/apps/printer-view/printer_view.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

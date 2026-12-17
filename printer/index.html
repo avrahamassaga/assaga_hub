@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0e">
+<title>מדפסת · Ender 3 V3 KE</title>
+<style>
+  :root {
+    --bg: #0b0c0e; --surface: #141619; --surface2: #1a1d21; --line: #25292f; --line2: #333840;
+    --ink: #f2efe8; --muted: #9aa0a8; --faint: #636973;
+    --accent: #ff7a1a; --nozzle: #ff6b4a; --bed: #6fb6ff; --ok: #7ed957; --warn: #f2c94c; --bad: #ff5d5d;
+    --r: 22px;
+    --mono: ui-monospace, "SF Mono", "Roboto Mono", "JetBrains Mono", monospace;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body {
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Hebrew", sans-serif;
+    padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+  .ltr { direction: ltr; unicode-bidi: isolate; }
+  .num { font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 12px; }
+  @media (min-width: 900px) {
+    .wrap { grid-template-columns: minmax(0, 1.35fr) minmax(340px, 1fr); align-items: start; }
+    .cam-card { grid-row: span 3; position: sticky; top: 12px; }
+  }
+
+  /* ---------- top line */
+  .top { display: flex; align-items: center; gap: 10px; padding: 2px 4px 4px; }
+  .top h1 { font-size: 17px; margin: 0; font-weight: 800; letter-spacing: .01em; }
+  .top .model { color: var(--muted); font-size: 13px; }
+  .grow { flex: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 99px;
+          border: 1px solid var(--line2); font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+  .dot.live { background: var(--ok); box-shadow: 0 0 0 0 rgba(126,217,87,.6); animation: pulse 2s infinite; }
+  .pill.late .dot { animation: none; opacity: .45; }   /* status a few seconds old */
+  .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(126,217,87,.55); } 70% { box-shadow: 0 0 0 8px rgba(126,217,87,0); } 100% { box-shadow: 0 0 0 0 rgba(126,217,87,0); } }
+
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+
+  /* ---------- camera */
+  .cam-card { overflow: hidden; padding: 0; }
+  .cam { position: relative; aspect-ratio: 16 / 9; background: #050506; cursor: zoom-in; touch-action: manipulation; }
+  .cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+  .cam .badge { position: absolute; top: 12px; inset-inline-start: 12px; display: flex; gap: 6px; }
+  .tag { background: rgba(10,10,12,.62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+         border: 1px solid rgba(255,255,255,.08); color: #fff; font: 700 11.5px/1 var(--mono);
+         padding: 6px 9px; border-radius: 9px; display: inline-flex; align-items: center; gap: 6px; letter-spacing: .04em; }
+  .tag .dot { width: 7px; height: 7px; }
+  .cam .veil { position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+               background: radial-gradient(ellipse at center, rgba(11,12,14,.55), rgba(11,12,14,.85));
+               color: var(--muted); font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .3s; }
+  .cam .veil.on { opacity: 1; }
+  .spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line2); border-top-color: var(--accent);
+          animation: spin 0.9s linear infinite; margin: 0 auto 10px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .cam .hud { position: absolute; inset-inline: 0; bottom: 0; padding: 26px 14px 12px; display: none;
+              background: linear-gradient(transparent, rgba(0,0,0,.75)); color: #fff; align-items: end; gap: 14px; }
+  .cam:fullscreen { cursor: zoom-out; aspect-ratio: auto; }
+  .cam:fullscreen .hud { display: flex; }
+  .hud .big { font: 800 26px/1 system-ui, sans-serif; }
+  .hud .bar { flex: 1; height: 6px; border-radius: 6px; background: rgba(255,255,255,.18); overflow: hidden; margin-bottom: 8px; }
+  .hud .bar i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .6s; }
+  .cam-foot { display: flex; gap: 8px; align-items: center; padding: 10px 14px; color: var(--muted); font-size: 12.5px; border-top: 1px solid var(--line); }
+  .btn { appearance: none; border: 1px solid var(--line2); background: transparent; color: var(--ink); border-radius: 12px;
+         font: 700 13px/1 system-ui, sans-serif; padding: 9px 12px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  .btn:active { transform: scale(.97); }
+  .btn svg { width: 16px; height: 16px; }
+  /* camera bar: square icon buttons of one fixed size, so nothing jumps when a label changes */
+  .ibtn { width: 38px; height: 38px; padding: 0; justify-content: center; flex: none; border-radius: 11px; }
+  .ibtn svg { width: 19px; height: 19px; }
+  #qBtn b { font: 800 11px/1 var(--mono); letter-spacing: .02em; border: 1.6px solid currentColor; border-radius: 4px; padding: 3px 3px 2px; }
+  #qBtn.hd { color: var(--accent); border-color: rgba(255,122,26,.5); }
+  #camInfo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .cam-note { position: absolute; bottom: 12px; inset-inline-start: 12px; inset-inline-end: 12px; text-align: center; pointer-events: none;
+              transition: opacity .4s; opacity: 0; }
+  .cam-note.on { opacity: 1; }
+  .cam-note span { background: rgba(10,10,12,.75); color: #fff; padding: 7px 12px; border-radius: 10px; font-size: 13px; }
+
+  /* ---------- hero: progress + time */
+  .hero { padding: 18px; display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; }
+  .ring { width: 132px; height: 132px; position: relative; }
+  .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring .c { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+  .ring .pct { font: 800 34px/1 system-ui, sans-serif; letter-spacing: -.02em; }
+  .ring .pct small { font-size: 16px; color: var(--muted); font-weight: 700; }
+  .ring .sub { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+  .left .k { color: var(--muted); font-size: 12.5px; font-weight: 700; }
+  .left { min-width: 0; }
+  .left .remain { font: 800 clamp(26px, 8.4vw, 40px)/1.05 system-ui, sans-serif; letter-spacing: -.02em; margin: 2px 0 4px; white-space: nowrap; }
+  .in-hub .top .title { display: none; }
+  .left .eta { color: var(--ink); font-size: 14.5px; }
+  .left .eta b { color: var(--accent); }
+  .state-text { font: 800 26px/1.15 system-ui, sans-serif; }
+  .state-sub { color: var(--muted); margin-top: 6px; font-size: 14px; }
+
+  .file { padding: 14px; display: grid; grid-template-columns: 64px 1fr; gap: 14px; align-items: center; }
+  .thumb { width: 64px; height: 64px; border-radius: 14px; background: var(--surface2); border: 1px solid var(--line);
+           display: grid; place-items: center; overflow: hidden; }
+  .thumb img { width: 100%; height: 100%; object-fit: contain; }
+  .thumb svg { width: 28px; height: 28px; color: var(--faint); }
+  .fname { font-weight: 800; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .chip { font: 700 11.5px/1 var(--mono); color: var(--muted); border: 1px solid var(--line2); padding: 5px 8px; border-radius: 8px; }
+  .chip.acc { color: var(--accent); border-color: rgba(255,122,26,.4); }
+  .layerbar { grid-column: 1 / -1; }
+  .lb-head { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); margin-bottom: 7px; }
+  .lb-head b { color: var(--ink); }
+  .track { height: 8px; border-radius: 8px; background: var(--surface2); overflow: hidden; border: 1px solid var(--line); }
+  .track i { display: block; height: 100%; background: linear-gradient(90deg, #ff9a4a, var(--accent)); width: 0; transition: width .8s ease; border-radius: 8px; }
+
+  /* ---------- temperatures */
+  .temps { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .temp { padding: 14px 14px 10px; position: relative; overflow: hidden; }
+  .temp .h { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; font-weight: 700; }
+  .temp .h svg { width: 18px; height: 18px; }
+  .temp .v { font: 800 32px/1.1 system-ui, sans-serif; margin-top: 8px; letter-spacing: -.02em; }
+  .temp .v small { font-size: 15px; color: var(--muted); font-weight: 700; margin-inline-start: 4px; }
+  .temp .t { color: var(--muted); font-size: 12.5px; display: flex; justify-content: space-between; margin-top: 2px; }
+  .temp canvas { width: 100%; height: 44px; display: block; margin-top: 8px; }
+  .temp .pw { height: 3px; border-radius: 3px; background: var(--surface2); margin-top: 8px; overflow: hidden; }
+  .temp .pw i { display: block; height: 100%; width: 0; transition: width .6s; }
+  .temp.n .h svg, .temp.n .pw i { color: var(--nozzle); background: var(--nozzle); } .temp.n .h svg { background: none; }
+  .temp.b .h svg, .temp.b .pw i { color: var(--bed); background: var(--bed); } .temp.b .h svg { background: none; }
+  .temp .ok { color: var(--ok); }
+
+  /* ---------- stats */
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); }
+  .stat { background: var(--surface); padding: 13px 12px; min-width: 0; }
+  .stat .k { color: var(--muted); font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .v { font: 800 18px/1.25 system-ui, sans-serif; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat .v small { color: var(--muted); font-size: 12px; font-weight: 700; }
+  @media (max-width: 380px) { .stats { grid-template-columns: repeat(2, 1fr); } .ring { width: 112px; height: 112px; } .left .remain { font-size: 34px; } }
+
+  .banner { padding: 12px 14px; border-radius: 16px; border: 1px solid rgba(255,93,93,.35); background: rgba(255,93,93,.08); color: #ffb3b3; font-size: 14px; display: none; }
+  .banner.on { display: block; }
+  .foot { text-align: center; color: var(--faint); font: 12px var(--mono); padding-top: 4px; }
+  .msg { color: var(--warn); font-size: 13px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="top" style="grid-column: 1 / -1">
+    <div class="title">
+      <h1>המדפסת</h1>
+      <div class="model ltr">Ender 3 V3 KE · Klipper</div>
+    </div>
+    <div class="grow"></div>
+    <span class="pill" id="statePill"><span class="dot" id="stateDot"></span><span id="stateLabel">מתחבר…</span></span>
+  </div>
+
+  <div class="banner" id="offline" style="grid-column: 1 / -1"></div>
+
+  <!-- camera -->
+  <section class="card cam-card">
+    <div class="cam" id="cam" title="לחיצה: מסך מלא">
+      <canvas id="camCanvas" width="1280" height="720"></canvas>
+      <div class="badge">
+        <span class="tag"><span class="dot" id="camDot"></span><span id="camTag">LIVE</span></span>
+      </div>
+      <div class="cam-note" id="camNote"><span id="camNoteText"></span></div>
+      <div class="veil on" id="camVeil"><div><div class="spin"></div><div id="camVeilText">מתחבר למצלמה…</div></div></div>
+      <div class="hud">
+        <div><div class="big num ltr" id="hudPct">–</div><div style="font-size:12px;opacity:.8">הושלם</div></div>
+        <div class="bar"><i id="hudBar"></i></div>
+        <div style="text-align:end"><div class="big num ltr" id="hudRemain">–</div><div style="font-size:12px;opacity:.8" id="hudEta">נשאר</div></div>
+      </div>
+    </div>
+    <div class="cam-foot">
+      <span class="ltr num" id="camInfo">–</span>
+      <span class="grow"></span>
+      <button class="btn ibtn" id="qBtn" title="איכות: HD / חסכוני" aria-label="איכות השידור"><b>HD</b></button>
+      <button class="btn ibtn" id="snapBtn" title="שמירת תמונה" aria-label="שמירת תמונה">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 9a3 3 0 100 6 3 3 0 000-6zm8-4h-3.2l-1.8-2H9L7.2 5H4a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V7a2 2 0 00-2-2zm-8 13a5 5 0 110-10 5 5 0 010 10z"/></svg>
+      </button>
+      <button class="btn ibtn" id="fsBtn" title="מסך מלא" aria-label="מסך מלא">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+      </button>
+    </div>
+  </section>
+
+  <!-- progress -->
+  <section class="card hero" id="hero">
+    <div class="ring">
+      <svg viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r="52" fill="none" stroke="#1f2328" stroke-width="10"/>
+        <circle id="ringArc" cx="60" cy="60" r="52" fill="none" stroke="url(#g)" stroke-width="10" stroke-linecap="round"
+                stroke-dasharray="326.7" stroke-dashoffset="326.7" style="transition: stroke-dashoffset .8s ease"/>
+        <defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#ffb15c"/><stop offset="1" stop-color="#ff7a1a"/></linearGradient></defs>
+      </svg>
+      <div class="c"><div><div class="pct num ltr" id="pct">–</div><div class="sub" id="pctSub">הושלם</div></div></div>
+    </div>
+    <div class="left" id="heroText">
+      <div class="k">מתחבר למדפסת…</div>
+    </div>
+  </section>
+
+  <section class="card file" id="fileCard">
+    <div class="thumb" id="thumb">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 16.5c0 .38-.21.71-.53.88l-7.9 4.44c-.16.12-.36.18-.57.18s-.41-.06-.57-.18l-7.9-4.44A.99.99 0 013 16.5v-9c0-.38.21-.71.53-.88l7.9-4.44c.16-.12.36-.18.57-.18s.41.06.57.18l7.9 4.44c.32.17.53.5.53.88v9zM12 4.15L6.04 7.5 12 10.85l5.96-3.35L12 4.15zM5 15.91l6 3.38v-6.71L5 9.21v6.7zm14 0v-6.7l-6 3.37v6.71l6-3.38z"/></svg>
+    </div>
+    <div style="min-width:0">
+      <div class="fname" id="fname">–</div>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="layerbar">
+      <div class="lb-head"><span>שכבה <b class="num ltr" id="layer">–</b></span><span class="ltr num" id="zinfo"></span></div>
+      <div class="track"><i id="layerBar"></i></div>
+      <div class="msg" id="msg" hidden></div>
+    </div>
+  </section>
+
+  <!-- temperatures -->
+  <section class="temps">
+    <div class="card temp n">
+      <div class="h"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 2h8v4l-2 3v3h-4V9L8 6V2zm2 12h4l-2 6-2-6z"/></svg>ראש הדפסה</div>
+      <div class="v num ltr" id="nozzleV">–</div>
+      <div class="t"><span id="nozzleT">–</span><span class="ltr num" id="nozzleP"></span></div>
+      <div class="pw"><i id="nozzlePw"></i></div>
+      <canvas id="nozzleSpark" width="300" height="88"></canvas>
+    </div>
+    <div class="card temp b">
+      <div class="h"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 17h20v3H2v-3zm3-2c0-1.5 1.5-2 1.5-3.5S5 9.5 5 8h1.6c0 1.5 1.5 2 1.5 3.5S6.6 13.5 6.6 15H5zm5.2 0c0-1.5 1.5-2 1.5-3.5S10.2 9.5 10.2 8h1.6c0 1.5 1.5 2 1.5 3.5s-1.5 2-1.5 3.5h-1.6zm5.2 0c0-1.5 1.5-2 1.5-3.5S15.4 9.5 15.4 8H17c0 1.5 1.5 2 1.5 3.5S17 13.5 17 15h-1.6z"/></svg>מיטה</div>
+      <div class="v num ltr" id="bedV">–</div>
+      <div class="t"><span id="bedT">–</span><span class="ltr num" id="bedP"></span></div>
+      <div class="pw"><i id="bedPw"></i></div>
+      <canvas id="bedSpark" width="300" height="88"></canvas>
+    </div>
+  </section>
+
+  <!-- the rest -->
+  <section class="stats" id="stats"></section>
+
+  <div class="foot" style="grid-column: 1 / -1" id="foot">printer-view · HOME-BIG</div>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+// Inside ASSAGA HUB the app bar already names the printer.
+if (/AssagaHub/.test(navigator.userAgent)) document.body.classList.add("in-hub");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// ------------------------------------------------------------------ formatting
+function dur(sec, long) {
+  if (sec == null || !isFinite(sec)) return "–";
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+  if (long) return h ? `${h}:${String(m).padStart(2, "0")}` : `${m} דק׳`;
+  if (h) return `${h} ש׳ ${m} דק׳`;
+  if (m) return `${m} דק׳`;
+  return `${sec} שנ׳`;
+}
+function clock(ts) {
+  const d = new Date(ts * 1000), now = new Date();
+  const hm = d.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const days = Math.round((new Date(d.toDateString()) - new Date(now.toDateString())) / 864e5);
+  return days === 0 ? hm : days === 1 ? `מחר ${hm}` : `${d.toLocaleDateString("he-IL", { weekday: "long" })} ${hm}`;
+}
+const STATES = {
+  printing: ["מדפיסה", "live"], paused: ["מושהית", "warn"], complete: ["הסתיימה", ""], cancelled: ["בוטלה", "warn"],
+  error: ["שגיאה", "bad"], standby: ["פנויה", ""],
+};
+
+// ------------------------------------------------------------------ camera: fetch + multipart parse
+// Reading the stream ourselves (instead of <img src>) lets us notice a frozen picture and reconnect
+// on our own, measure fps, and stop the stream while the page is hidden.
+const cam = { canvas: $("camCanvas"), fps: 0, times: [], last: 0, busy: false, ctrl: null, kb: 0, state: "connecting",
+              q: localStorage.getItem("pv-q") || "hd", w: 0, h: 0, since: 0, slowSince: 0 };
+function setQuality(q, note) {
+  cam.q = q; localStorage.setItem("pv-q", q);
+  $("qBtn").firstChild.textContent = q === "hd" ? "HD" : "SD"; $("qBtn").classList.toggle("hd", q === "hd");
+  if (note) showNote(note);
+  cam.ctrl && cam.ctrl.abort();     // reconnect with the new quality
+}
+let noteTimer;
+function showNote(t) {
+  $("camNoteText").textContent = t; $("camNote").classList.add("on");
+  clearTimeout(noteTimer); noteTimer = setTimeout(() => $("camNote").classList.remove("on"), 4000);
+}
+$("qBtn").onclick = (e) => { e.stopPropagation(); setQuality(cam.q === "hd" ? "lite" : "hd", cam.q === "hd" ? "מצב חסכוני: 640px, פחות נתונים" : "HD: התמונה המקורית מהמצלמה"); };
+const ctx2d = cam.canvas.getContext("2d");
+
+function camVeil(on, text) {
+  $("camVeil").classList.toggle("on", on);
+  if (text) $("camVeilText").textContent = text;
+}
+function camTag() {
+  const fresh = Date.now() - cam.last < 3000;
+  $("camDot").className = "dot " + (fresh ? "live" : cam.state === "connecting" ? "warn" : "bad");
+  $("camTag").textContent = fresh ? "LIVE" : cam.state === "connecting" ? "…" : "OFF";
+  $("camInfo").textContent = fresh ? `${cam.h ? cam.h + "p · " : ""}${cam.fps.toFixed(0)} fps` : cam.state === "connecting" ? "מתחבר…" : "אין תמונה";
+  // Too slow for HD for 10 s straight (mobile data, weak signal): drop to lite by itself.
+  if (cam.q === "hd" && fresh && Date.now() - cam.since > 8000) {
+    if (cam.fps < 12) { cam.slowSince = cam.slowSince || Date.now(); if (Date.now() - cam.slowSince > 10000) { cam.slowSince = 0; setQuality("lite", "החיבור איטי, עברתי למצב חסכוני. לחיצה על הכפתור מחזירה ל-HD"); } }
+    else cam.slowSince = 0;
+  }
+}
+
+function drawFrame(bytes) {
+  const now = performance.now();
+  cam.times.push(now);
+  while (cam.times.length && now - cam.times[0] > 3000) cam.times.shift();
+  if (cam.times.length > 1) cam.fps = (cam.times.length - 1) / ((cam.times[cam.times.length - 1] - cam.times[0]) / 1000);
+  cam.kb = bytes.length / 1024;
+  cam.last = Date.now();
+  if (cam.busy) return;            // still decoding the previous one: skip, stay live
+  cam.busy = true;
+  createImageBitmap(new Blob([bytes], { type: "image/jpeg" })).then((bmp) => {
+    if (cam.canvas.width !== bmp.width || cam.canvas.height !== bmp.height) {
+      cam.canvas.width = bmp.width; cam.canvas.height = bmp.height;
+      cam.w = bmp.width; cam.h = bmp.height;
+      $("cam").style.aspectRatio = `${bmp.width} / ${bmp.height}`;   // 16:9 in HD
+    }
+    ctx2d.drawImage(bmp, 0, 0);
+    bmp.close && bmp.close();
+    camVeil(false);
+  }).catch(() => {}).finally(() => { cam.busy = false; });
+}
+
+function findCRLF2(buf, from) {
+  for (let i = from; i + 3 < buf.length; i++) if (buf[i] === 13 && buf[i + 1] === 10 && buf[i + 2] === 13 && buf[i + 3] === 10) return i;
+  return -1;
+}
+const dec = new TextDecoder();
+
+async function camLoop() {
+  let backoff = 800;
+  for (;;) {
+    if (document.hidden) { cam.state = "paused"; await new Promise((r) => document.addEventListener("visibilitychange", r, { once: true })); continue; }
+    cam.state = "connecting"; camTag();
+    if (Date.now() - cam.last > 3000) camVeil(true, cam.last ? "השידור נקטע — מתחבר מחדש…" : "מתחבר למצלמה…");
+    const ctrl = new AbortController(); cam.ctrl = ctrl;
+    let lastByte = Date.now();
+    const dog = setInterval(() => {
+      // Frozen for 6 s, or the page went to the background: drop this connection.
+      if (Date.now() - Math.max(cam.last, lastByte) > 6000 || document.hidden) ctrl.abort();
+    }, 1000);
+    try {
+      cam.since = Date.now();
+      const res = await fetch(`stream?q=${cam.q}&t=${Date.now()}`, { signal: ctrl.signal, cache: "no-store" });
+      if (!res.ok || !res.body) throw new Error("HTTP " + res.status);
+      const reader = res.body.getReader();
+      let buf = new Uint8Array(0);
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        lastByte = Date.now();
+        const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb;
+        for (;;) {
+          const h = findCRLF2(buf, 0);
+          if (h < 0) break;
+          const head = dec.decode(buf.subarray(0, h));
+          const m = /Content-Length:\s*(\d+)/i.exec(head);
+          if (!m) { buf = buf.slice(h + 4); continue; }
+          const len = +m[1], start = h + 4;
+          if (buf.length < start + len) break;
+          drawFrame(buf.slice(start, start + len));
+          backoff = 800;
+          buf = buf.slice(start + len);
+        }
+        if (buf.length > 8e6) buf = new Uint8Array(0);   // never grow without bound
+      }
+    } catch (e) { /* aborted or network: reconnect below */ }
+    clearInterval(dog);
+    if (!document.hidden) {
+      cam.state = "connecting";
+      await new Promise((r) => setTimeout(r, backoff));
+      backoff = Math.min(backoff * 1.6, 5000);
+    }
+  }
+}
+setInterval(camTag, 1000);
+
+$("fsBtn").onclick = (e) => { e.stopPropagation(); toggleFs(); };
+$("cam").onclick = toggleFs;
+function toggleFs() {
+  const el = $("cam");
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (el.requestFullscreen) el.requestFullscreen().then(() => screen.orientation?.lock?.("landscape").catch(() => {})).catch(() => {});
+}
+$("snapBtn").onclick = (e) => {
+  e.stopPropagation();
+  cam.canvas.toBlob((b) => {
+    if (!b) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(b);
+    a.download = `printer-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.jpg`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }, "image/jpeg", 0.92);
+};
+
+// ------------------------------------------------------------------ temperature sparklines
+const hist = { n: [], b: [] };          // [t, temp, target]
+const HIST_SPAN = 15 * 60;
+function pushHist(arr, t, v, target) {
+  arr.push([t, v, target]);
+  while (arr.length && t - arr[0][0] > HIST_SPAN) arr.shift();
+}
+function spark(canvas, arr, color) {
+  const c = canvas.getContext("2d"), W = canvas.width, H = canvas.height;
+  c.clearRect(0, 0, W, H);
+  if (arr.length < 2) return;
+  // Spread whatever history there is (at least 2 min) across the whole width.
+  const t1 = arr[arr.length - 1][0], span = Math.min(HIST_SPAN, Math.max(120, t1 - arr[0][0])), t0 = t1 - span;
+  let lo = Infinity, hi = -Infinity;
+  for (const [, v, tg] of arr) { lo = Math.min(lo, v, tg || v); hi = Math.max(hi, v, tg || v); }
+  lo = Math.max(0, lo - 5); hi = hi + 5;
+  const x = (t) => ((t - t0) / span) * W, y = (v) => H - 4 - ((v - lo) / (hi - lo || 1)) * (H - 8);
+  // target: dashed
+  c.setLineDash([5, 5]); c.strokeStyle = "rgba(255,255,255,.22)"; c.lineWidth = 2; c.beginPath();
+  arr.forEach(([t, , tg], i) => (i ? c.lineTo(x(t), y(tg)) : c.moveTo(x(t), y(tg)))); c.stroke(); c.setLineDash([]);
+  // fill + line
+  const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, color + "55"); g.addColorStop(1, color + "00");
+  c.beginPath(); arr.forEach(([t, v], i) => (i ? c.lineTo(x(t), y(v)) : c.moveTo(x(t), y(v))));
+  c.lineTo(x(t1), H); c.lineTo(x(arr[0][0]), H); c.closePath(); c.fillStyle = g; c.fill();
+  c.beginPath(); arr.forEach(([t, v], i) => (i ? c.lineTo(x(t), y(v)) : c.moveTo(x(t), y(v))));
+  c.strokeStyle = color; c.lineWidth = 3; c.lineJoin = "round"; c.stroke();
+}
+fetch("api/history").then((r) => r.json()).then((rows) => {
+  for (const [t, n, nt, b, bt] of rows) { pushHist(hist.n, t, n, nt); pushHist(hist.b, t, b, bt); }
+}).catch(() => {});
+
+// ------------------------------------------------------------------ status
+let thumbFor = null;
+function setHeater(prefix, h, arr, color) {
+  $(prefix + "V").innerHTML = `${h.t.toFixed(1)}<small>°C</small>`;
+  const t = h.target;
+  $(prefix + "T").innerHTML = t ? (Math.abs(h.t - t) < 2 ? `<span class="ok">● ביעד ${t}°</span>` : `${h.t < t ? "מתחמם" : "מתקרר"} ל־<span class="ltr">${t}°</span>`) : "כבוי";
+  $(prefix + "P").textContent = t ? `${h.power}%` : "";
+  $(prefix + "Pw").style.width = (t ? h.power : 0) + "%";
+  spark($(prefix + "Spark"), arr, color);
+}
+function stat(k, v, small) { return `<div class="stat"><div class="k">${k}</div><div class="v">${v}${small ? ` <small>${small}</small>` : ""}</div></div>`; }
+
+function render(s) {
+  const online = s.online;
+  // A few seconds without an update is normal on the printer's busy Wi-Fi: say so quietly.
+  const late = online && s.age > 6;
+  $("statePill").classList.toggle("late", late);
+  $("statePill").title = late ? `עדכון אחרון לפני ${Math.round(s.age)} שניות` : "";
+  $("offline").classList.toggle("on", !online);
+  if (!online) $("offline").textContent = "אין חיבור למדפסת כבר יותר מ-45 שניות — אולי היא כבויה. " + (s.error ? `(${s.error})` : "");
+  if (!online || !s.state) {
+    $("stateDot").className = "dot bad"; $("stateLabel").textContent = "לא מחוברת";
+    return;
+  }
+  const [label, cls] = s.klipper && s.klipper !== "ready" ? ["Klipper: " + s.klipper, "bad"] : STATES[s.state] || [s.state, ""];
+  $("stateDot").className = "dot " + cls; $("stateLabel").textContent = label;
+
+  const active = s.state === "printing" || s.state === "paused";
+  const pct = s.progress ?? 0;
+  $("ringArc").style.strokeDashoffset = 326.7 * (1 - pct / 100);
+  $("pct").innerHTML = `${active || s.state === "complete" ? Math.floor(pct) : "–"}<small>%</small>`;
+  $("hudPct").textContent = `${Math.floor(pct)}%`; $("hudBar").style.width = pct + "%";
+
+  if (active) {
+    $("heroText").innerHTML = `
+      <div class="k">${s.state === "paused" ? "מושהית · נשאר" : "נשאר"}</div>
+      <div class="remain num">${esc(dur(s.remaining))}</div>
+      <div class="eta">תסתיים ב־<b class="num">${s.eta ? esc(clock(s.eta)) : "–"}</b></div>`;
+    $("pctSub").textContent = "הושלם";
+    $("hudRemain").textContent = dur(s.remaining, true); $("hudEta").textContent = s.eta ? "עד " + clock(s.eta) : "נשאר";
+  } else {
+    const txt = { complete: ["ההדפסה הסתיימה ✓", s.total_elapsed ? `לקח ${dur(s.total_elapsed)}` : ""],
+                  cancelled: ["ההדפסה בוטלה", ""], error: ["שגיאה", s.message || s.klipper_msg],
+                  standby: ["המדפסת פנויה", "מוכנה להדפסה הבאה"] }[s.state] || [s.state, ""];
+    $("heroText").innerHTML = `<div class="state-text">${esc(txt[0])}</div><div class="state-sub">${esc(txt[1])}</div>`;
+    $("pctSub").textContent = s.state === "complete" ? "הושלם" : "";
+    $("hudRemain").textContent = "–"; $("hudEta").textContent = "";
+  }
+
+  // file
+  $("fileCard").style.display = s.file ? "" : "none";
+  $("fname").textContent = s.name || s.file || "–";
+  $("fname").title = s.file || "";
+  const chips = [];
+  if (s.material) chips.push(`<span class="chip acc">${esc(s.material)}</span>`);
+  if (s.estimate) chips.push(`<span class="chip">סלייסר ${esc(dur(s.estimate, true))}</span>`);
+  if (s.filament_total_g) chips.push(`<span class="chip ltr">${Math.round(s.filament_total_g)} g</span>`);
+  if (s.max_z) chips.push(`<span class="chip ltr">${s.max_z} mm</span>`);
+  $("chips").innerHTML = chips.join("");
+  $("layer").textContent = s.layer ? `${s.layer} / ${s.layers || "?"}` : s.layers ? `– / ${s.layers}` : "–";
+  $("zinfo").textContent = active ? `Z ${s.z.toFixed(2)}${s.max_z ? " / " + s.max_z : ""} mm` : "";
+  $("layerBar").style.width = (s.layer && s.layers ? (100 * s.layer) / s.layers : pct) + "%";
+  $("msg").hidden = !s.message; $("msg").textContent = s.message || "";
+  if (s.thumb && thumbFor !== s.file) {
+    thumbFor = s.file;
+    $("thumb").innerHTML = `<img alt="" src="api/thumb?f=${encodeURIComponent(s.file)}">`;
+  }
+
+  // heaters
+  pushHist(hist.n, s.now, s.nozzle.t, s.nozzle.target);
+  pushHist(hist.b, s.now, s.bed.t, s.bed.target);
+  setHeater("nozzle", s.nozzle, hist.n, "#ff6b4a");
+  setHeater("bed", s.bed, hist.b, "#6fb6ff");
+
+  // stats
+  const fanPart = s.fans && (s.fans.fan0 ?? s.fans.fan);
+  const cells = [
+    stat("זמן הדפסה", esc(dur(s.elapsed))),
+    stat(s.speed_factor !== 100 ? `מהירות · ${s.speed_factor}%` : "מהירות", `<span class="ltr num">${s.speed}</span>`, "mm/s"),
+    stat("מאוורר חלק", fanPart != null ? `<span class="ltr num">${fanPart}%</span>` : "–"),
+    stat("פילמנט", `<span class="ltr num">${s.filament_g.toFixed(0)}</span>`, s.filament_total_g ? `/ ${Math.round(s.filament_total_g)} g` : "g"),
+    stat("זרימה", `<span class="ltr num">${s.flow_factor}%</span>`),
+  ];
+  const sensors = Object.entries(s.sensors || {});
+  const SENSOR_NAMES = { mcu_temp: "חום הבקר", chamber_temp: "חום התא" };
+  if (sensors.length) cells.push(stat(esc(SENSOR_NAMES[sensors[0][0]] || sensors[0][0]), `<span class="ltr num">${sensors[0][1]}°</span>`));
+  else cells.push(stat("סה״כ מההתחלה", esc(dur(s.total_elapsed))));
+  $("stats").innerHTML = cells.join("");
+  $("foot").textContent = `printer-view · HOME-BIG · ${new Date(s.now * 1000).toLocaleTimeString("he-IL", { hour12: false })}`;
+}
+
+async function statusLoop() {
+  for (;;) {
+    if (!document.hidden) {
+      try {
+        const r = await fetch("api/status", { cache: "no-store" });
+        render(await r.json());
+      } catch (e) {
+        $("stateDot").className = "dot bad"; $("stateLabel").textContent = "אין חיבור לשרת";
+      }
+    }
+    await new Promise((r) => setTimeout(r, document.hidden ? 5000 : 1500));
+  }
+}
+
+setQuality(cam.q);
+camLoop();
+statusLoop();
+</script>
+</body>
+</html>

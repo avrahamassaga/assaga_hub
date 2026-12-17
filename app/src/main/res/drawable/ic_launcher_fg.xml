@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+  <!-- 3x3 board of app cubes with air between them; one lit in signal orange. The background is white =
+       the same white as the phone's icon-pack plate (com.akbon.ios), so no frame shows around it. -->
+  <path android:fillColor="#FFFF7A1A" android:pathData="M72.45,24.25h7.10a4.2,4.2 0 0 1 4.2,4.2v7.10a4.2,4.2 0 0 1 -4.2,4.2h-7.10a4.2,4.2 0 0 1 -4.2,-4.2v-7.10a4.2,4.2 0 0 1 4.2,-4.2z"/>
+  <path android:fillColor="#FF16171A" android:pathData="M50.45,24.25h7.10a4.2,4.2 0 0 1 4.2,4.2v7.10a4.2,4.2 0 0 1 -4.2,4.2h-7.10a4.2,4.2 0 0 1 -4.2,-4.2v-7.10a4.2,4.2 0 0 1 4.2,-4.2z"/>
+  <path android:fillColor="#FFCFCBC3" android:pathData="M28.45,24.25h7.10a4.2,4.2 0 0 1 4.2,4.2v7.10a4.2,4.2 0 0 1 -4.2,4.2h-7.10a4.2,4.2 0 0 1 -4.2,-4.2v-7.10a4.2,4.2 0 0 1 4.2,-4.2z"/>
+  <path android:fillColor="#FF16171A" android:pathData="M72.45,46.25h7.10a4.2,4.2 0 0 1 4.2,4.2v7.10a4.2,4.2 0 0 1 -4.2,4.2h-7.10a4.2,4.2 0 0 1 -4.2,-4.2v-7.10a4.2,4.2 0 0 1 4.2,-4.2z"/>
+  <path android:fillColor="#FFCFCBC3" android:pathData="M50.45,46.25h7.10a4.2,4.2 0 0 1 4.2,4.2v7.10a4.2,4.2 0 0 1 -4.2,4.2h-7.10a4.2,4.2 0 0 1 -4.2,-4.2v-7.10a4.2,4.2 0 0 1 4.2,-4.2z"/>
+  <path android:fillColor="#FF16171A" android:pathData="M28.45,46.25h7.10a4.2,4.2 0 0 1 4.2,4.2v7.10a4.2,4.2 0 0 1 -4.2,4.2h-7.10a4.2,4.2 0 0 1 -4.2,-4.2v-7.10a4.2,4.2 0 0 1 4.2,-4.2z"/>
+  <path android:fillColor="#FFCFCBC3" android:pathData="M72.45,68.25h7.10a4.2,4.2 0 0 1 4.2,4.2v7.10a4.2,4.2 0 0 1 -4.2,4.2h-7.10a4.2,4.2 0 0 1 -4.2,-4.2v-7.10a4.2,4.2 0 0 1 4.2,-4.2z"/>
+  <path android:fillColor="#FF16171A" android:pathData="M50.45,68.25h7.10a4.2,4.2 0 0 1 4.2,4.2v7.10a4.2,4.2 0 0 1 -4.2,4.2h-7.10a4.2,4.2 0 0 1 -4.2,-4.2v-7.10a4.2,4.2 0 0 1 4.2,-4.2z"/>
+  <path android:fillColor="#FF16171A" android:pathData="M28.45,68.25h7.10a4.2,4.2 0 0 1 4.2,4.2v7.10a4.2,4.2 0 0 1 -4.2,4.2h-7.10a4.2,4.2 0 0 1 -4.2,-4.2v-7.10a4.2,4.2 0 0 1 4.2,-4.2z"/>
+</vector>

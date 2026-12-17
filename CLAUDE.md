@@ -1,0 +1,78 @@
+# ASSAGA HUB — אפליקציית האב (אנדרואיד)
+
+**לענות למשתמש תמיד בעברית.**
+
+APK נייטיבי (Kotlin + Jetpack Compose) שפותח את כל אפליקציות השרת HOME-BIG
+(`https://homebox-1.taile5498c.ts.net:<port>`). Package: `net.assaga.hub`.
+
+## מבנה
+| קובץ | תפקיד |
+|---|---|
+| `Apps.kt` | רשימת האפליקציות (ברירת מחדל + עריכה, נשמר ב-SharedPreferences) |
+| `HomeScreen.kt` / `Theme.kt` | מסך הבית (Compose), עיצוב, כרטיס DRIVE |
+| `WebAppActivity.kt` | WebView לאפליקציה. מ-1.3: חלון **אחד** (singleTop) בתוך ה-task של ה-HUB, intent עם `NEW_TASK|CLEAR_TOP|SINGLE_TOP`; אפליקציה אחרת → `recreate()`. חזרה סוגרת (`finish`) וחוזרת ל-HUB. זרם MJPEG (`action=stream`) נעצר ב-onStop. file chooser, הורדות, מסך מלא, הרשאות |
+| `Shortcuts.kt` / `Icons.kt` | אייקון נפרד לכל אפליקציה במסך הבית (`requestPinShortcut`). מ-1.3 האייקון הוא סמל (`HubApp.icon`, רשימה ב-`AppIcons`, קבצי `res/drawable/ap_*.xml`); `icon` ריק = אותיות |
+| `TransferService.kt` | foreground service: העלאה ל-DRIVE (`POST /api/v1/upload` עם cookie של ה-WebView + `x-requested-with: assaga-drive`) והורדות ל-`Download/ASSAGA` |
+| `ShareActivity.kt` | "שיתוף ← העלאה ל-DRIVE" מכל אפליקציה → תיקייה `מהטלפון` |
+| `HubBridge.kt` | `window.AssagaHub` בדפים: notify, vibrate, toast, openApp, saveDataUrl |
+| `HubServer.kt` | לקוח של שרת ה-HUB (`:20443`): אירועים, סטטוס אפליקציות, פעולות, דיווח טלפון. מזהה מכשיר ב-prefs `hub_push` |
+| `PushService.kt` | foreground service (`specialUse`): חיבור SSE ל-`/api/v1/stream` ← התראת אנדרואיד (ערוץ לכל אפליקציה `app_<id>`), דיווח סוללה/WiFi/IP כל 10 דק' ובשינוי רשת |
+| `BootReceiver.kt` | מפעיל את PushService אחרי הפעלה מחדש/עדכון |
+
+**פרוטוקול האפליקציות ↔ HUB:** `HUB-API.md` (publish, manifest/status/action, devices). שרת ה-HUB: `server/hub_server.py`.
+במסך הבית: פעמון ← תיבת התראות + מתג "התראות ברקע"; אריח מציג `status.summary` של האפליקציה במקום התיאור.
+
+## בנייה
+JDK 21 ב-`~/.local/jdk-21`, SDK ב-`~/Android/Sdk` (הותקנו מחדש 2026-12-12).
+```bash
+export JAVA_HOME=~/.local/jdk-21
+./gradlew assembleRelease && cp app/build/outputs/apk/release/app-release.apk apk/assaga-hub-<ver>.apk
+./gradlew testDebugUnitTest -Proborazzi.test.record=true   # צילומי מסך → app/build/shots/*.png
+```
+מפתח חתימה: `keystore/` (לא ב-git, **לגבות** — בלעדיו אין עדכון מעל האפליקציה המותקנת).
+לכל גרסה: להעלות `versionCode` ב-`app/build.gradle.kts`.
+
+## בדיקה ב-Waydroid
+`adb connect <IP>:5555` (IP מ-`waydroid status`). בפעם הראשונה צריך לאשר "USB debugging" בחלון של Waydroid.
+`waydroid app install` נכשל בשקט — להשתמש ב-adb.
+
+## אפליקציות בשרת (tailscale serve ב-HOME-BIG, נבדק 2026-12-12)
+443 NOC · 8443 TV · 9443 CONTROL · 10443 MUSIC (גם 11443, אותו 8096) · 12443 TRACKS · 13443 FORWARDER ·
+14443 I8 · 15443 DRIVE · 16443 גלגל המזל · 17443 RentPass (dev) · 18443 HOME GUARD (WiFi) · 19443 → PRINTER VIEW (`127.0.0.1:8821`, כתובות mjpg-style `/?action=stream|snapshot` לדף המדפסת ב-KASPER CONTROL; ה-hook של netmap שומר על זה) · 21443 PRINTER VIEW.
+אפליקציה חדשה ב-`AppStore.defaults` מופיעה גם בטלפונים שכבר שמרו רשימה (`known_defaults`); מה שהמשתמש מחק לא חוזר.
+
+## פריסת תיקון ל-ASSAGA DRIVE (`~/Projects/assaga-drive`)
+הקוד בשרת: `/opt/homebox/apps/assaga-drive` (root). השרת שומר קבצים סטטיים בזיכרון → חייבים restart.
+כתיבה כ-root דרך docker: `docker run --rm -v /:/host --entrypoint chroot noc-app:latest /host install ...`
+restart: `docker run --rm --privileged --pid=host -v /:/host --entrypoint chroot noc-app:latest /host nsenter -t 1 -m -u -i -n -p systemctl restart assaga-drive`
+(systemctl בתוך chroot רגיל נכשל — אין bus). גיבוי לפני: `/home/home-big/work/drive-deploy-<stamp>`.
+
+## היסטוריה
+- 1.3 (2026-12-13): סמלים במקום אותיות + בוחר סמל בעריכה; כותרת מסך הבית קבועה בגלילה; סוף לשכפול אפליקציות ב-recents (לפני כן document task לכל פתיחה, וחזרה עשתה moveTaskToBack); מצלמת המדפסת (`:19443/?action=stream`) נוספה כברירת מחדל. mjpg-streamer מקבל מעט צופים, ולכן חלונות שנשארו ברקע חסמו אותה.
+
+- 1.4 (2026-12-13): אפליקציית המדפסת עברה ל-PRINTER VIEW (`:21443`). מיגרציה חד-פעמית (`migr_printer_view`) מעבירה כל אפליקציה על `:19443` לכתובת החדשה.
+
+- 1.4.2 (2026-12-13): אייקון האפליקציה = קוביות 3x3 עם רווחים על רקע **לבן**. בטלפון יש icon pack בסגנון iOS (`com.akbon.ios`) שמכווץ אפליקציות שהוא לא מכיר ושם אותן על לוחית לבנה, ולכן רקע כהה נראה כמו "מסגרת". אותו תיקון ב-NOC (`~/Projects/noc_app`, רקע לבן + האותיות מוגדלות דרך `drawable/ic_launcher_fg_large.xml`).
+- 1.4.1 (2026-12-13): אפליקציית מדפסת שהמשתמש הוסיף בעצמו על `PRINTER_URL` מקבלת את ה-id `printer` (כמו בשרת ה-HUB), כדי שהתראות והסטטוס באריח יתאימו לה.
+
+## PRINTER VIEW (`printer/`)
+לוח בקרה למדפסת שרץ ב-HOME-BIG: `/opt/homebox/apps/printer-view` (root), `printer-view.service` (User=home-big, מפתח `~/.ssh/id_ecdsa_ke`), `127.0.0.1:8821` → `tailscale serve :21443`.
+`printer_view.py` (stdlib): חיבור TCP **אחד** ל-`<printer>:8081` (MJPEG גולמי מהמצלמה, בלי דחיסה מחדש) ומחלק לכל הצופים; אם אין 8081 → fallback ל-mjpg_streamer :8080. דלוק תמיד בזמן הדפסה. `?q=lite` = ffmpeg ל-640px/12fps (כפתור HD/SD בדף, מעבר אוטומטי אם פחות מ-12fps במשך 10 שנ').
+מצלמה במדפסת: `printer/camera/supervise.sh` → `/usr/data/logitech-camera/supervise.sh` (הישן: `supervise-mjpg.sh`), `camera.conf` = `RES=1024x576` (720p = עד 290KB לפריים, ה-WiFi של המדפסת ~5MB/s → רק ~18fps). v4l2-ctl → FIFO → `nc -l -p 8081`, 50Hz, `wl PM 0`. נמדד: 25fps, max gap 158ms, 0 קפיאות.
+**אזהרה:** החלפות רזולוציה מהירות תקעו את בקר ה-USB של המדפסת (0 פריימים גם אחרי reset למצלמה/hub). שחרור בלי לעצור הדפסה: `echo 13500000.otg_new > /sys/bus/platform/drivers/dwc2/unbind` ואז `bind` (ה-USB מחזיק רק את המצלמה; ה-MCU ב-ttyS1, WiFi ב-SDIO). נבדק 2026-12-13 באמצע הדפסה. סטטוס: SSH אחד שמריץ לולאה על `/tmp/klippy_uds` כל שנייה; מטא-דאטה (זמן סלייסר, שכבות, גרם) מקובץ ה-G-code.
+`index.html`: קורא את ה-stream ב-fetch (לא `<img>`), מזהה תמונה קפואה אחרי 6 שנ' ומתחבר מחדש, עוצר כשהדף מוסתר. זמן שנותר = שקלול של הערכת הסלייסר וקצב ההדפסה בפועל.
+התראות: `Notifier` שולח ל-HUB (`printer` ב-`data/apps.json`, טוקן ב-`/etc/homebox/secrets/printer-view.env`, root 600, נטען ב-EnvironmentFile): התחלה (שקט), השהיה, חידוש (שקט), עוד 10 דק' (אחרי 50%), סיום (alert), ביטול, שגיאה/Klipper shutdown (alert), אין נתונים 2 דק' באמצע הדפסה (alert). אחרי restart לא נשלח כלום עד מעבר מצב אמיתי. `/hub/v1/status` = השורה מתחת לאריח. `TZ=Asia/Jerusalem` ב-unit (השרת ב-UTC).
+פריסה: `scp printer/* home-big@…:/tmp/` ← `sudo install -m 644 … /opt/homebox/apps/printer-view/` ← `sudo systemctl restart printer-view` (רק לשינוי ב-.py; index.html נקרא מהדיסק בכל בקשה).
+
+## מגבלות ידועות
+- העלאת תיקייה מתוך דף ה-DRIVE (`webkitdirectory`) לא נתמכת ב-WebView → כפתור ההעלאה הנייטיבי בסרגל העליון (תיקייה שלמה, לתיקייה הפתוחה).
+- Web Push לא עובד ב-WebView → `AssagaHub.notify()`.
+- ברשת ה-VPN של Tailscale מופיע גם TRANSPORT_WIFI → בדיווח ה-IP מדלגים על TRANSPORT_VPN ועל 100.64.0.0/10 (תוקן ב-1.2.1).
+- התקנה על הטלפון: מחובר ב-USB (`adb devices` → `f448b25a`, Nothing A065) → `adb -s f448b25a install -r apk/assaga-hub-<ver>.apk`.
+
+## שרת ה-HUB (התראות ו-API בין האפליקציות) – נוסף 2026-12-12
+פרוטוקול: `HUB-API.md`. קוד: `server/hub_server.py` (Python stdlib) + `server/docker-compose.yml`.
+בשרת: `/opt/homebox/apps/assaga-hub-server` (container `assaga-hub-server`, `127.0.0.1:8820`), חשוף ב-`:20443` (tailscale serve).
+פריסה: `scp server/hub_server.py home-big@100.71.129.38:/opt/homebox/apps/assaga-hub-server/ && ssh … docker restart assaga-hub-server`.
+טוקנים לאפליקציות: `data/apps.json` (root, נקרא דרך `docker exec assaga-hub-server cat /data/apps.json`).
+HOME GUARD מחוברת (`HUB_URL`/`HUB_TOKEN` ב-docker-compose שלה): שולחת חיבור/ניתוק/מכשיר חדש/דריכה, וחושפת `/hub/v1/status|manifest|action`.
